@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>مغامرة الحساسية الغذائية</title>
+<style>
+:root{--bg:#1e1b4b;--card:#312e81;--accent:#facc15;--ok:#22c55e;--bad:#ef4444;--text:#f8fafc;--muted:#c7d2fe}
+*{box-sizing:border-box}
+body{margin:0;font-family:Tahoma,Arial,sans-serif;background:radial-gradient(circle at top,#312e81,#1e1b4b 60%);color:var(--text);min-height:100vh;display:flex;justify-content:center;padding:14px;padding-top:env(safe-area-inset-top,14px);padding-bottom:env(safe-area-inset-bottom,14px)}
+.wrap{width:100%;max-width:520px}
+.hud{display:flex;justify-content:space-between;align-items:center;background:var(--card);border-radius:14px;padding:10px 14px;margin-bottom:12px;font-size:.95rem}
+.hearts{letter-spacing:2px}
+h1{font-size:1.2rem;text-align:center;margin:6px 0 10px}
+.panel{background:var(--card);border-radius:18px;padding:18px;text-align:center;box-shadow:0 8px 24px rgba(0,0,0,.35);position:relative;overflow:hidden}
+.hero{font-size:5.5rem;display:inline-block;animation:float 2.4s ease-in-out infinite}
+.hero.shake{animation:shake .5s}
+.hero.jump{animation:jump .6s}
+.big{font-size:4.5rem;margin:8px 0;display:inline-block;animation:pop .4s}
+.prompt{font-size:1.05rem;line-height:1.7;margin:8px 0 14px;font-weight:bold}
+.choices{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.choices.one{grid-template-columns:1fr}
+.choice{background:#4338ca;color:var(--text);border:2px solid #6366f1;border-radius:14px;padding:12px 8px;font-size:1rem;font-family:inherit;cursor:pointer;transition:transform .15s}
+.choice:hover:not(:disabled){transform:translateY(-3px);border-color:var(--accent)}
+.choice.good{background:var(--ok);border-color:var(--ok);animation:pop .4s}
+.choice.bad{background:var(--bad);border-color:var(--bad);animation:shake .4s}
+.choice:disabled{cursor:default}
+.fb{margin-top:12px;min-height:50px;font-size:.95rem;line-height:1.7;color:var(--muted)}
+.btn{margin-top:12px;background:var(--accent);color:#1e1b4b;border:none;border-radius:12px;padding:12px 22px;font-size:1rem;font-weight:bold;font-family:inherit;cursor:pointer;display:none}
+.btn.show{display:inline-block}
+.map{display:flex;flex-direction:column;gap:12px}
+.level{background:var(--card);border-radius:14px;padding:14px;display:flex;align-items:center;gap:12px;cursor:pointer;border:2px solid transparent}
+.level.locked{opacity:.45;cursor:not-allowed}
+.level.done{border-color:var(--ok)}
+.level .ic{font-size:2rem}
+.stars{color:var(--accent);font-size:1rem}
+.seq{display:flex;flex-direction:column;gap:8px;margin:10px 0;min-height:60px}
+.seqitem{background:#4338ca;border-radius:10px;padding:10px;font-size:.95rem}
+.timer{height:8px;background:#312e81;border-radius:99px;overflow:hidden;margin-top:8px}
+.timer div{height:100%;background:var(--accent);transition:width 1s linear}
+.confetti{position:absolute;top:0;left:0;right:0;bottom:0;pointer-events:none}
+.p{position:absolute;font-size:1.4rem;animation:fall 1.4s ease-out forwards}
+.flash{position:fixed;inset:0;background:rgba(239,68,68,.4);pointer-events:none;animation:fl .5s forwards;z-index:9}
+@keyframes fl{0%{opacity:1}100%{opacity:0}}
+.gold{position:absolute;font-size:1.3rem;pointer-events:none;animation:burst .9s ease-out forwards;transform:translate(-50%,-50%)}
+@keyframes burst{0%{transform:translate(-50%,-50%) scale(.5);opacity:1}100%{transform:translate(calc(-50% + var(--x)),calc(-50% + var(--y))) scale(1.3);opacity:0}}
+.over{animation:overIn .8s}
+@keyframes overIn{0%{transform:scale(.3) rotate(-20deg);opacity:0}100%{transform:scale(1) rotate(0);opacity:1}}
+@keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-10px)}}
+@keyframes shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-8px)}75%{transform:translateX(8px)}}
+@keyframes jump{0%,100%{transform:translateY(0)}40%{transform:translateY(-24px) rotate(10deg)}}
+@keyframes pop{0%{transform:scale(.6);opacity:0}100%{transform:scale(1);opacity:1}}
+@keyframes fall{0%{transform:translateY(-20px) rotate(0)}100%{transform:translateY(340px) rotate(360deg);opacity:0}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hud"><span>⭐ <b id="score">0</b></span><span class="hearts" id="hearts"></span></div>
+  <h1>🧬 مغامرة الحساسية الغذائية</h1>
+  <div class="panel" id="stage"></div>
+</div>
+
+<script>
+let score=0, lives=3, currentLevel=null;
+const done={1:0,2:0,3:0,4:0};
+const hudScore=document.getElementById("score"), hudHearts=document.getElementById("hearts"), stage=document.getElementById("stage");
+
+function drawHearts(){hudHearts.textContent="❤️".repeat(lives)+"🖤".repeat(3-lives)}
+function addScore(n){score+=n;hudScore.textContent=score}
+let audioCtx=null;
+function sfx(type){try{audioCtx=audioCtx||new (window.AudioContext||window.webkitAudioContext)();const c=audioCtx;const map={good:[660,0.15,'sine'],bad:[180,0.35,'sawtooth'],win:[880,0.5,'triangle'],over:[90,1.2,'square']};const [f,d,w]=map[type]||map.good;const o=c.createOscillator(),g=c.createGain();o.type=w;o.frequency.value=f;o.connect(g);g.connect(c.destination);g.gain.setValueAtTime(0.25,c.currentTime);g.gain.exponentialRampToValueAtTime(0.001,c.currentTime+d);o.start();o.stop(c.currentTime+d)}catch(e){}}
+function confetti(){sfx('win');const box=document.createElement("div");box.className="confetti";
+  for(let i=0;i<30;i++){const s=document.createElement("span");s.className="p";s.textContent=["🎉","⭐","✨","🎊","💚","🏆"][i%6];s.style.left=(Math.random()*90)+"%";s.style.top="0";s.style.animationDelay=(Math.random()*0.6)+"s";box.appendChild(s)}
+  stage.appendChild(box);setTimeout(()=>box.remove(),2200)}
+function shakeHero(){sfx('bad');const f=document.createElement("div");f.className="flash";document.body.appendChild(f);setTimeout(()=>f.remove(),500);const h=document.querySelector(".hero");if(h){h.classList.remove("shake");void h.offsetWidth;h.classList.add("shake")}if(lives<=0){setTimeout(gameOver,900)}}
+function jumpHero(){sfx('good');const h=document.querySelector(".hero");if(h){h.classList.remove("jump");void h.offsetWidth;h.classList.add("jump")}for(let i=0;i<8;i++){const s=document.createElement("span");s.className="gold";s.textContent=["⭐","✨","💫"][i%3];s.style.left="50%";s.style.top="40%";s.style.setProperty("--x",(Math.cos(i/8*6.28)*120)+"px");s.style.setProperty("--y",(Math.sin(i/8*6.28)*120)+"px");stage.appendChild(s);setTimeout(()=>s.remove(),900)}}
+
+function showMap(){
+  drawHearts();
+  stage.innerHTML=`<div class="map">
+    ${levelCard(1,"🍽️","المرحلة 1: فرز الأكل","اختار نوع الرد الفعل الصح لكل أكلة")}
+    ${levelCard(2,"💊","المرحلة 2: الدواء والأكل","اعرف الأكل اللي يتعارض مع الدواء")}
+    ${levelCard(3,"🚑","المرحلة 3: الطوارئ","رتّب خطوات الإسعاف بالترتيب الصح")}
+    ${levelCard(4,"🔥","المرحلة 4: التحدي الصعب","حالات مخفية وتفاعلات متقاطعة")}
+    ${done[4]?'<p style="text-align:center;color:#facc15;font-size:1.1rem">🏆 خلصت المغامرة! مبروك يا بطل</p>':""}
+  </div>`;
+  document.querySelectorAll(".level").forEach(el=>{el.onclick=()=>{if(el.classList.contains("locked"))return;startLevel(+el.dataset.id)}});
+}
+function levelCard(id,icon,title,desc){
+  const unlocked=id===1||done[id-1]>0;
+  const cls=`level ${unlocked?"":"locked"} ${done[id]?"done":""}`;
+  const st=done[id]?"⭐".repeat(done[id]):"";
+  return `<div class="${cls}" data-id="${id}"><span class="ic">${unlocked?icon:"🔒"}</span><div style="flex:1;text-align:right"><b>${title}</b><div style="font-size:.85rem;color:var(--muted)">${desc}</div></div><span class="stars">${st}</span></div>`;
+}
+
+/* ---------- LEVEL 1: sorting ---------- */
+const foods=[
+  {e:"🥜",t:"حساسية",q:"فول سوداني: ده بيعمل إيه في جسم الشخص؟",x:"الفول السوداني من أقوى مسببات الحساسية المناعية، وحتى كمية صغيرة ممكن تكون خطيرة."},
+  {e:"🥛",t:"عدم تحمل",q:"حليب لشخص عنده مشكلة في هضم اللاكتوز: ده إيه؟",x:"عدم تحمل اللاكتوز سببه نقص إنزيم، ومفيش رد فعل مناعي، فمفيش صدمة تأقية."},
+  {e:"🍞",t:"جلوتين",q:"خبز قمح لمريض السيلياك: ده إيه بالنسبة له؟",x:"الجلوتين يهاجم الأمعاء عند مريض السيلياك، لازم يبعد عنه تماماً."},
+  {e:"🍚",t:"آمن",q:"أرز أبيض: ده بيعمل إيه في الجسم؟",x:"الأرز بشكل عام آمن للأغلبية، وده بديل ممتاز لمريض الجلوتين."},
+  {e:"🦐",t:"حساسية",q:"جمبري: ده بيعمل إيه في جسم اللي بيتحسس منه؟",x:"القشريات من مسببات الحساسية الشائعة عند الكبار."},
+  {e:"🥗",t:"آمن",q:"سلطة خضرا: ده بالنسبة للجسم إيه؟",x:"الخضروات الطازجة غالباً آمنة، بس خلي بالك من أي صلصات مضاف فيها حاجات."},
+{e:"🥚",t:"حساسية",q:"بيض: ده بالنسبة للجسم إيه؟",x:"حساسية البيض من أكتر الحساسيات شيوعاً عند الأطفال، وغالباً بتقل مع الوقت."},
+{e:"🌰",t:"حساسية",q:"لوز وجوز: ده بالنسبة للجسم إيه؟",x:"مكسرات الشجر زي اللوز والجوز من مسببات الحساسية المناعية الخطيرة."},
+{e:"🍝",t:"جلوتين",q:"مكرونة من القمح العادي: ده بالنسبة لمريض السيلياك إيه؟",x:"المكرونة العادية من القمح فيها جلوتين، ومريض السيلياك لازم يختار بديل خالي من الجلوتين."},
+{e:"🍨",t:"عدم تحمل",q:"آيس كريم لشخص بيتعب بعد اللبن: ده إيه؟",x:"عدم تحمل اللاكتوز بيسبب انتفاخ وإسهال بعد الحليب ومشتقاته، ومفيش رد فعل مناعي فيه."}
+];
+const sortOpts=[["حساسية","🛑 حساسية مناعية"],["عدم تحمل","⚠️ عدم تحمل"],["جلوتين","🌾 جلوتين"],["آمن","✅ آمن"]];
+function startLevel(id){
+  currentLevel=id;
+  if(id===1) level1();
+  if(id===2) level2();
+  if(id===3) level3();
+  if(id===4) level4();
+}
+let l1i=0,l1ok=0;
+function level1(){
+  l1i=0;l1ok=0;nextFood();
+}
+function nextFood(){
+  if(l1i>=foods.length){
+    done[1]=l1ok>=8?3:l1ok>=5?2:1;
+    confetti();
+    stage.innerHTML=`<div class="big">🎉</div><p class="prompt">خلصت المرحلة!<br>صح: ${l1ok} من ${foods.length}</p><button class="btn show" onclick="showMap()">ارجع للخريطة</button>`;
+    return;
+  }
+  const f=foods[l1i];
+  stage.innerHTML=`<div class="big" id="foodimg">${f.e}</div><p class="prompt">${f.q}</p>
+  <div class="choices">${sortOpts.map(([k,v])=>`<button class="choice" onclick="pick1(this,'${k}')">${v}</button>`).join("")}</div>
+  <div class="fb" id="fb"></div><button class="btn" id="nxt" onclick="l1i++;nextFood()">التالي</button>`;
+}
+function pick1(btn,key){
+  const f=foods[l1i];
+  document.querySelectorAll(".choice").forEach(b=>b.disabled=true);
+  const correct=key===f.t;
+  if(correct){btn.classList.add("good");l1ok++;addScore(10);jumpHero();}
+  else{btn.classList.add("bad");lives=Math.max(0,lives-1);drawHearts();shakeHero();
+    document.querySelectorAll(".choice").forEach(b=>{if(b.textContent.includes(sortOpts.find(s=>s[0]===f.t)[1]))b.classList.add("good")});}
+  document.getElementById("fb").textContent=(correct?"صح! ":"غلط. ")+f.x;
+  document.getElementById("nxt").classList.add("show");
+}
+
+/* ---------- LEVEL 2: drug + food ---------- */
+const pairs=[
+  {d:"💊",name:"Warfarin (blood thinner)",ok:"🥤 شاي مع ليمون",bad:"🥬 سبانخ كتير",right:1,x:"السبانخ غنية بفيتامين K اللي بيقلل تأثير Warfarin. مش ممنوعة، بس الكمية لازم تكون ثابتة."},
+  {d:"🩸",name:"Simvastatin (cholesterol)",ok:"🍎 تفاح",bad:"🍊 جريب فروت",right:2,x:"الجريب فروت بيثبط إنزيم في الكبد (CYP3A4)، فالـ Simvastatin بيتراكم في الجسم ويزيد خطر آثار جانبية خطيرة."},
+  {d:"🧪",name:"MAO inhibitors (antidepressant)",ok:"🥖 خبز أبيض",bad:"🧀 جبنة معتقة",right:2,x:"الجبن المعتق فيه تيرامين، ومع مثبطات MAO بيرفع الضغط بشكل خطير."},
+  {d:"🦋",name:"Levothyroxine (thyroid)",ok:"💧 ماية على معدة فاضية",bad:"🥛 حليب مع الدوا مباشرة",right:1,x:"الحليب فيه كالسيوم بيقلل امتصاص Levothyroxine. والقهوة كمان بتقلل الامتصاص، فالأحسن تاخده بماية على معدة فاضية وتستنى ساعة قبل القهوة والفطار."},
+{d:"💉",name:"Ciprofloxacin (antibiotic)",ok:"🍗 دجاج مشوي",bad:"🥛 ألبان ومنتجات الألبان مع الدوا",right:1,x:"الألبان فيها كالسيوم بيقلل امتصاص Ciprofloxacin. فالأحسن تفصل بينهم بفترة كافية حسب تعليمات الصيدلي."},
+{d:"🍷",name:"Metronidazole (antibiotic)",ok:"🍵 شاي",bad:"🍺 كحول",right:1,x:"الكحول مع Metronidazole بيسبب تفاعل شبيه بالديسلفيرام: قيء واحمرار وخفقان. الممنوع الكحول وليس الشاي."},
+{d:"🩹",name:"Aspirin (pain reliever)",ok:"💧 ماية مع الدوا",bad:"🍻 كحول بكميات كبيرة",right:1,x:"الكحول مع Aspirin بيزود خطر نزيف المعدة. الماية هي الطريقة الصح لتناول الدوا."}
+];
+let l2i=0,l2ok=0;
+function level2(){l2i=0;l2ok=0;nextPair()}
+function nextPair(){
+  if(l2i>=pairs.length){
+    done[2]=l2ok>=6?3:l2ok>=4?2:1;confetti();
+    stage.innerHTML=`<div class="big">💊</div><p class="prompt">خلصت المرحلة!<br>صح: ${l2ok} من ${pairs.length}</p><button class="btn show" onclick="showMap()">ارجع للخريطة</button>`;
+    return;
+  }
+  const p=pairs[l2i];
+  const opts=[{t:p.ok,c:false},{t:p.bad,c:true}];
+  if(p.right===1){} else {opts.reverse()}
+  // keep correct answer = the one flagged bad (interacting)
+  stage.innerHTML=`<div class="hero">${p.d}</div><p class="prompt">${p.name}<br>أي أكل بيتعارض معاه؟</p>
+  <div class="choices">${[{t:p.ok,c:false},{t:p.bad,c:true}].sort(()=>Math.random()-.5).map(o=>`<button class="choice" data-c="${o.c}" onclick="pick2(this)">${o.t}</button>`).join("")}</div>
+  <div class="fb" id="fb"></div><button class="btn" id="nxt" onclick="l2i++;nextPair()">التالي</button>`;
+}
+function pick2(btn){
+  const p=pairs[l2i];
+  document.querySelectorAll(".choice").forEach(b=>{b.disabled=true;if(b.dataset.c==="true")b.classList.add("good")});
+  const correct=btn.dataset.c==="true";
+  if(correct){addScore(15);l2ok++;jumpHero();}else{btn.classList.add("bad");lives=Math.max(0,lives-1);drawHearts();shakeHero();}
+  document.getElementById("fb").textContent=(correct?"صح! ":"غلط. ")+p.x;
+  document.getElementById("nxt").classList.add("show");
+}
+
+/* ---------- LEVEL 3: emergency sequence ---------- */
+const steps=[
+  {t:"🩺 تعرف إن فيه أعراض الـ Anaphylaxis (تنفس صعب، تورم)",o:1},
+  {t:"💉 تدي Epinephrine (أدرينالين) في العضلة فوراً",o:2},
+  {t:"📞 تتصل بالإسعاف",o:3}
+];
+const wrongStep={t:"💧 تديه ماية وتستنى",o:0};
+let seqChosen=[],l3time=30,l3timer=null;
+function level3(){
+  seqChosen=[];l3time=30;
+  const pool=[...steps,wrongStep].sort(()=>Math.random()-.5);
+  stage.innerHTML=`<div class="hero">🚑</div><p class="prompt">صدمة تأقية (Anaphylaxis): اختار الخطوات بالترتيب الصح بسرعة</p>
+  <div class="seq" id="seq"></div>
+  <div class="choices one">${pool.map((s,i)=>`<button class="choice" onclick="pick3(this,${s.o})">${s.t}</button>`).join("")}</div>
+  <div class="timer"><div id="tbar" style="width:100%"></div></div>
+  <div class="fb" id="fb">الوقت: <span id="tsec">30</span> ثانية</div>`;
+  l3timer=setInterval(()=>{l3time--;document.getElementById("tsec").textContent=l3time;document.getElementById("tbar").style.width=(l3time/30*100)+"%";
+    if(l3time<=0){clearInterval(l3timer);finish3(false)}},1000);
+}
+function pick3(btn,order){
+  const expected=seqChosen.length+1;
+  const stepObj=[wrongStep,...steps].find(s=>s.o===order);
+  if(order===expected && order!==0){
+    seqChosen.push(order);btn.disabled=true;btn.classList.add("good");
+    document.getElementById("seq").innerHTML+=`<div class="seqitem">${stepObj.t}</div>`;
+    addScore(10);jumpHero();
+    if(seqChosen.length===3){clearInterval(l3timer);finish3(true)}
+  }else{
+    btn.classList.add("bad");lives=Math.max(0,lives-1);drawHearts();shakeHero();
+    document.getElementById("fb").textContent="❌ الترتيب ده غلط، فكر في الأول بيحصل إيه";
+  }
+}
+function finish3(win){
+  if(lives<=0){gameOver();return}
+  if(win){done[3]=3;confetti();}
+  stage.innerHTML=`<div class="big">${win?"🏆":"⏰"}</div><p class="prompt">${win?"ممتاز! عرفت تتصرف صح في الطوارئ":"الوقت خلص، جرب تاني"}</p>
+  <button class="btn show" onclick="showMap()">ارجع للخريطة</button>`;
+}
+function gameOver(){sfx('over');clearInterval(l3timer);stage.innerHTML=`<div class="big over">💔</div><p class="prompt" style="color:#fca5a5;font-size:1.5rem">GAME OVER</p><p class="prompt">خلصت الأرواح! نتيجتك: ${score} نقطة</p><button class="btn show" onclick="restartAll()">ابدأ من الأول 🔄</button>`;}
+function restartAll(){lives=3;score=0;hudScore.textContent=0;done[1]=0;done[2]=0;done[3]=0;done[4]=0;showMap()}
+
+/* ---------- LEVEL 4: hard mode ---------- */
+const hard=[
+  {q:"حساسية حبوب لقاح البتولا ممكن تخلي الشخص يتفاعل مع التفاح النيء. ده بيسمى إيه؟",opts:["التفاعل المتقاطع (Cross-reactivity)","عدم تحمل اللاكتوز","مرض السيلياك","تسمم غذائي"],ans:0,exp:"بروتينات حبوب اللقاح بتشبه بروتينات بعض الفواكه والخضار النية، فالجسم بيتفاعل معاها. أعراضها غالباً خفيفة في الفم والحلق."},
+  {q:"صوص الصويا التقليدي ممكن يحتوي على إيه يخلي مريض السيلياك يتجنبه رغم إن الاسم مش بيقوله؟",opts:["القمح (فيه جلوتين)","السكر","الملح فقط","الزيت النباتي"],ans:0,exp:"صوص الصويا التقليدي بيتعمل غالباً من الصويا والقمح، فممكن يحتوي على جلوتين. لازم تقرأ الليبل دايماً."},
+  {q:"كلمة Whey في ليبل منتج غذائي معناها إيه؟",opts:["بروتين من الحليب","نوع من الدقيق","زيت نباتي","إضافة لونية"],ans:0,exp:"Whey هو بروتين الحليب، ولو الشخص عنده حساسية من الحليب لازم يتجنبه حتى لو الكلمة مش واضحة."},
+  {q:"مريض على الوارفارين بيشرب عصير التوت البري (Cranberry) بكميات كبيرة. إيه الخطر المحتمل؟",opts:["زيادة تأثير المميع وخطر النزيف","تقليل الحرارة فقط","لا يوجد أي تفاعل","زيادة امتصاص الكالسيوم"],ans:0,exp:"بعض الدراسات بتقول إن عصير التوت البري ممكن يزود تأثير الوارفارين ويرفع خطر النزيف، فالأحسن يستشير الطبيب قبل الاستمرار على كميات كبيرة."},
+  {q:"أي عبارة بتفرق صح بين حساسية القمح ومرض السيلياك؟",opts:["حساسية القمح استجابة مناعية سريعة، والسيلياك مرض مناعي ذاتي بيتلف فيه بطانة الأمعاء","حساسية القمح بتسبب تلف الأمعاء، والسيلياك حساسية جلدية","الاتنين نفس المرض بأعراض مختلفة","السيلياك بيتعالج بالأدوية فقط"],ans:0,exp:"حساسية القمح رد فعل مناعي سريع، أما السيلياك فالجسم بيهاجم الأمعاء نفسها مع الجلوتين، ولذلك العلاج الأساسي فيه هو نظام خالٍ من الجلوتين مدى الحياة."},
+{q:"MSG (Monosodium Glutamate) بيتضاف لأنهي أكلات أكتر؟",opts:["الشيبسي والصلصات الجاهزة","الأرز المسلوق","الخضار الطازجة","الفاكهة"],ans:0,exp:"MSG بيتضاف للأطعمة المصنعة زي الشيبسي والصلصات الجاهزة عشان يزود الطعم. الخضار والفاكهة الطازجة عادةً مفيهاش MSG مضاف."},
+{q:"قبل ما تاكل أكلة مصنعة، إيه أول حاجة تعملها لو عندك حساسية من MSG؟",opts:["تقرأ الـ Ingredients وتدور على كلمة MSG","تاكلها وتشوف","تشرب مية بس","تزود الملح"],ans:0,exp:"لازم تقرأ قائمة المكونات (Ingredients)، لأن MSG ممكن يتكتب بأسماء تانية زي Monosodium Glutamate."},
+{q:"من أعراض حساسية الـ MSG المحتملة:",opts:["الصداع والدوخة والطفح الجلدي","تقوية العظام","زيادة الوزن فقط","تحسن الهضم"],ans:0,exp:"من الأعراض الشائعة الصداع والدوخة والغثيان والطفح الجلدي. ولو الأعراض بتتكرر، استشير الطبيب أو أخصائي التغذية."}
+];
+const hardIcons=["🍎","🥢","🥛","🧃","🍞","🧂","🍟","🥫"];
+let l4i=0,l4ok=0;
+function level4(){l4i=0;l4ok=0;nextHard()}
+function nextHard(){
+  if(l4i>=hard.length){
+    done[4]=l4ok>=7?3:l4ok>=5?2:1;confetti();
+    stage.innerHTML=`<div class="big">🔥</div><p class="prompt">خلصت التحدي!<br>صح: ${l4ok} من ${hard.length}</p><button class="btn show" onclick="showMap()">ارجع للخريطة</button>`;
+    return;
+  }
+  const h=hard[l4i];
+  stage.innerHTML=`<div class="hero">${hardIcons[l4i]}</div><p class="prompt">${h.q}</p><div class="choices one">${h.opts.map((o,i)=>`<button class="choice" onclick="pick4(this,${i})">${o}</button>`).join("")}</div><div class="fb" id="fb"></div><button class="btn" id="nxt" onclick="l4i++;nextHard()">التالي</button>`;
+}
+function pick4(btn,i){
+  const h=hard[l4i];
+  const all=document.querySelectorAll(".choice");
+  all.forEach(b=>b.disabled=true);
+  all[h.ans].classList.add("good");
+  if(i===h.ans){btn.classList.add("good");l4ok++;addScore(20);jumpHero();}
+  else{btn.classList.add("bad");lives=Math.max(0,lives-1);drawHearts();shakeHero();}
+  document.getElementById("fb").textContent=(i===h.ans?"صح! ":"غلط. ")+h.exp;
+  document.getElementById("nxt").classList.add("show");
+}
+
+showMap();
+</script>
+</body>
+</html>
